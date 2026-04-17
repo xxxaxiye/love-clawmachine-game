@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Love Catcher: Physics, Points & Rewards</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <style>
+        :root {
+            --pink: #ffafcc;
+            --hot-pink: #ff85a1;
+            --red: #ff4d6d;
+            --dark-red: #c9184a;
+        }
+
+        body {
+            background-color: #ffe5ec;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            overflow: hidden;
+        }
+
+        .score-board {
+            font-size: 28px;
+            color: var(--dark-red);
+            font-weight: bold;
+            margin-bottom: 15px;
+            background: white;
+            padding: 5px 20px;
+            border-radius: 50px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            border: 2px solid var(--hot-pink);
+        }
+
+        .main-layout {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+        }
+
+        #game-wrapper {
+            position: relative;
+            border: 10px solid var(--hot-pink);
+            border-radius: 20px;
+            background: linear-gradient(to bottom, #fff0f3, #ffccd5);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+
+        canvas { display: block; border-radius: 10px; }
+
+        /* Store Tab Styling */
+        .store-tab {
+            width: 220px;
+            background: white;
+            padding: 20px;
+            border-radius: 20px;
+            border: 4px solid var(--hot-pink);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+
+        .store-title {
+            color: var(--dark-red);
+            text-align: center;
+            margin: 0 0 15px 0;
+            font-size: 22px;
+        }
+
+        .store-item {
+            background: #fff0f3;
+            margin-bottom: 12px;
+            padding: 10px;
+            border-radius: 12px;
+            text-align: center;
+            border: 2px solid var(--pink);
+            font-size: 14px;
+        }
+
+        .store-btn {
+            background: var(--hot-pink);
+            color: white;
+            border: none;
+            padding: 8px 10px;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            margin-top: 8px;
+            transition: background 0.2s;
+        }
+
+        .store-btn:hover { background: var(--red); }
+
+        #btn-reset {
+            background-color: #6a040f;
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 10px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            margin-top: 5px;
+            box-shadow: 0 4px 0 #3e0106;
+        }
+
+        #btn-reset:active { transform: translateY(2px); box-shadow: 0 2px 0 #3e0106; }
+
+        /* Game Controls */
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+        }
+
+        .ctrl-btn {
+            padding: 15px 35px;
+            font-size: 20px;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            color: white;
+            transition: transform 0.1s;
+            box-shadow: 0 5px 0 #b01039;
+        }
+
+        #btn-left, #btn-right { background-color: var(--pink); box-shadow: 0 5px 0 #d68da6; }
+        #btn-drop { background-color: var(--red); }
+        .ctrl-btn:active { transform: translateY(4px); box-shadow: none; }
+
+        /* Effects & Overlays */
+        #overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(255, 175, 204, 0.96);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+
+        .letter-content {
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            max-width: 350px;
+            max-height: 70vh; /* Limits height so it doesn't leave the screen */
+            overflow-y: auto; /* Adds scrollbar if message is long */
+            margin: 20px;
+            border: 5px double var(--red);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+
+        .effect-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 999;
+            font-size: 40px;
+        }
+
+        .flood-emoji {
+            position: absolute;
+            animation: floatUp 2s linear forwards;
+        }
+
+        @keyframes floatUp {
+            0% { transform: translateY(100vh) scale(0.5); opacity: 1; }
+            100% { transform: translateY(-10vh) scale(1.5); opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="score-board">Points: <span id="score-val">0</span></div>
+
+    <div class="main-layout">
+        <div id="game-wrapper">
+            <canvas id="clawCanvas"></canvas>
+            <div id="effect-container" class="effect-layer"></div>
+        </div>
+
+        <div class="store-tab">
+            <h3 class="store-title">Love Shop 🎁</h3>
+            
+            <div class="store-item">
+                <b>A Warm Hug</b><br>
+                10 Points
+                <button class="store-btn" onclick="buyItem('hug', 10)">Redeem</button>
+            </div>
+
+            <div class="store-item">
+                <b>A Sweet Kiss</b><br>
+                15 Points
+                <button class="store-btn" onclick="buyItem('kiss', 15)">Redeem</button>
+            </div>
+
+            <div class="store-item">
+                <b>Secret Gift</b><br>
+                25 Points
+                <button class="store-btn" onclick="buyItem('gift', 25)">Redeem</button>
+            </div>
+
+            <hr style="border: 1px solid var(--pink); margin: 15px 0;">
+            
+            <button id="btn-reset" onclick="resetMachine()">
+                Reset Items<br>
+                <small style="font-weight: normal;">Cost: 5 Points</small>
+            </button>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button id="btn-left" class="ctrl-btn">←</button>
+        <button id="btn-drop" class="ctrl-btn">GRAB</button>
+        <button id="btn-right" class="ctrl-btn">→</button>
+    </div>
+
+    <div id="overlay" onclick="this.style.display='none'">
+        <div class="letter-content">
+            <h2 style="color: var(--dark-red); margin-top:0;">For You 💌</h2>
+            <p id="letter-text" style="font-size: 1.1em; color: #444; line-height: 1.6; white-space: pre-wrap; text-align: left;"></p>
+            <button class="store-btn">Close Letter</button>
+        </div>
+    </div>
+
+    <script>
+        const { Engine, Runner, Bodies, Composite, Body } = Matter;
+
+        // --- Configuration ---
+        const canvas = document.getElementById('clawCanvas');
+        const ctx = canvas.getContext('2d');
+        const width = 350;
+        const height = 500;
+        canvas.width = width;
+        canvas.height = height;
+
+        const engine = Engine.create();
+        const world = engine.world;
+        const runner = Runner.create();
+        Runner.run(runner, engine);
+
+        let points = 0;
+        let isMovingClaw = false;
+        let caughtItem = null;
+
+        // --- Physics Objects ---
+        const clawBase = Bodies.rectangle(width/2, 40, 60, 20, { 
+            isStatic: true, 
+            render: { fillStyle: '#888' } 
+        });
+        
+        const ground = Bodies.rectangle(width/2, height + 25, width, 50, { isStatic: true });
+        const leftWall = Bodies.rectangle(-25, height/2, 50, height, { isStatic: true });
+        const rightWall = Bodies.rectangle(width + 25, height/2, 50, height, { isStatic: true });
+        
+        Composite.add(world, [clawBase, ground, leftWall, rightWall]);
+
+        // --- Game Functions ---
+        function updateScore(val) {
+            points += val;
+            document.getElementById('score-val').innerText = points;
+        }
+
+        function spawnItems() {
+            const flowers = ["🌸", "🌹", "🌷", "🌻", "🌼", "🌺"];
+            for(let i=0; i < 15; i++) {
+                setTimeout(() => {
+                    const hX = 40 + Math.random() * (width - 80);
+                    const heart = Bodies.circle(hX, -50, 18, {
+                        restitution: 0.5, friction: 0.1, label: 'heart',
+                        render: { fillStyle: Math.random() > 0.5 ? '#ff4d6d' : '#ff85a1' }
+                    });
+                    
+                    const bX = 40 + Math.random() * (width - 80);
+                    const bubble = Bodies.circle(bX, -150, 22, {
+                        restitution: 0.7, friction: 0.05, label: 'bubble',
+                        flowerEmoji: flowers[Math.floor(Math.random() * flowers.length)],
+                        render: { fillStyle: 'rgba(255, 255, 255, 0.4)', strokeStyle: '#fff' }
+                    });
+                    
+                    Composite.add(world, [heart, bubble]);
+                }, i * 150);
+            }
+        }
+
+        // --- Main Render Loop ---
+        (function renderLoop() {
+            ctx.clearRect(0, 0, width, height);
+            
+            ctx.beginPath();
+            ctx.moveTo(clawBase.position.x, 0);
+            ctx.lineTo(clawBase.position.x, clawBase.position.y);
+            ctx.strokeStyle = "#555";
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            const bodies = Composite.allBodies(world);
+            bodies.forEach(body => {
+                if (body.label === 'heart') {
+                    drawHeart(body.position.x, body.position.y, 0.35, body.render.fillStyle, body.angle);
+                } else if (body.label === 'bubble') {
+                    drawBubble(body);
+                }
+            });
+
+            ctx.fillStyle = "#888";
+            ctx.fillRect(clawBase.position.x - 35, clawBase.position.y, 12, 35);
+            ctx.fillRect(clawBase.position.x + 23, clawBase.position.y, 12, 35);
+
+            requestAnimationFrame(renderLoop);
+        })();
+
+        function drawHeart(x, y, scale, color, angle) {
+            ctx.save();
+            ctx.translate(x, y); ctx.rotate(angle); ctx.scale(scale, scale);
+            ctx.fillStyle = color;
+            ctx.beginPath(); ctx.moveTo(0, 0);
+            ctx.bezierCurveTo(0, -3, -5, -15, -25, -15);
+            ctx.bezierCurveTo(-55, -15, -55, 22.5, -55, 22.5);
+            ctx.bezierCurveTo(-55, 40, -35, 62, 0, 80);
+            ctx.bezierCurveTo(35, 62, 55, 40, 55, 22.5);
+            ctx.bezierCurveTo(55, 22.5, 55, -15, 25, -15);
+            ctx.bezierCurveTo(10, -15, 0, -3, 0, 0);
+            ctx.fill(); ctx.restore();
+        }
+
+        function drawBubble(body) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(body.position.x, body.position.y, 22, 0, Math.PI*2);
+            ctx.fillStyle = body.render.fillStyle;
+            ctx.strokeStyle = "#fff";
+            ctx.lineWidth = 2;
+            ctx.fill(); ctx.stroke();
+            ctx.font = "20px Arial";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(body.flowerEmoji, body.position.x, body.position.y);
+            ctx.restore();
+        }
+
+        // --- Controls ---
+        document.getElementById('btn-left').onclick = () => {
+            if(!isMovingClaw && clawBase.position.x > 45) {
+                Body.setPosition(clawBase, {x: clawBase.position.x - 25, y: 40});
+            }
+        };
+
+        document.getElementById('btn-right').onclick = () => {
+            if(!isMovingClaw && clawBase.position.x < 305) {
+                Body.setPosition(clawBase, {x: clawBase.position.x + 25, y: 40});
+            }
+        };
+
+        document.getElementById('btn-drop').onclick = () => {
+            if (isMovingClaw) return;
+            isMovingClaw = true;
+
+            let dropTimer = setInterval(() => {
+                Body.setPosition(clawBase, {x: clawBase.position.x, y: clawBase.position.y + 6});
+                if (clawBase.position.y >= 410) {
+                    clearInterval(dropTimer);
+                    checkGrab();
+                    
+                    setTimeout(() => {
+                        let returnTimer = setInterval(() => {
+                            Body.setPosition(clawBase, {x: clawBase.position.x, y: clawBase.position.y - 6});
+                            if (caughtItem) {
+                                Body.setPosition(caughtItem, {x: clawBase.position.x, y: clawBase.position.y + 30});
+                            }
+                            if (clawBase.position.y <= 40) {
+                                clearInterval(returnTimer);
+                                isMovingClaw = false;
+                                if(caughtItem) finalizeCatch();
+                            }
+                        }, 20);
+                    }, 400);
+                }
+            }, 20);
+        };
+
+        function checkGrab() {
+            const bodies = Composite.allBodies(world);
+            let closest = null, minDist = 50;
+            bodies.forEach(body => {
+                if (!body.isStatic) {
+                    const dist = Math.hypot(body.position.x - clawBase.position.x, body.position.y - (clawBase.position.y + 25));
+                    if (dist < minDist) { minDist = dist; closest = body; }
+                }
+            });
+            if (closest) { caughtItem = closest; Body.setStatic(caughtItem, true); }
+        }
+
+        function finalizeCatch() {
+            if (caughtItem.label === 'heart') updateScore(3);
+            if (caughtItem.label === 'bubble') updateScore(1);
+            Composite.remove(world, caughtItem);
+            caughtItem = null;
+        }
+
+        // --- Shop & Reset ---
+        function buyItem(type, cost) {
+            if (points < cost) {
+                alert("You need more points! Keep catching! ❤️");
+                return;
+            }
+            updateScore(-cost);
+
+            if (type === 'hug') triggerFlood("❤️");
+            else if (type === 'kiss') triggerFlood("💋");
+            else if (type === 'gift') {
+                // Feel free to edit this long message as much as you'd like!
+                const msg = `HAAAIIII BABAAAHHH, sorryyy for the random nickname hehe (if yk why teokbokki then yk hehe) i may be away butt anyway, HAAAPPYYY UHM 1 BILLION YEARS AND 2 MILLION MONTHS TOGETHER BABIIIII, me si prouddd we got together for liek almost a hamsters safe life mhm mhmmm. Silly ayeee????
+
+but seriously tho, Im very verryy happyyy we got another month of being lovey doveyy and it's like 10 226.7816 hours mhmhmmm (definitely calculated it from my brain), but no matter how long it takes, even if theres times where unwanted things happens, i am still here for you, from a far or beside you or below you or above you hehe.
+
+Some might say that our relationship ain't perfect but for me, it's like a relationship matched by the heavens. I have never loved anyone like this before and i am very grateful and lucky to have that someone as you and always gonna be grateful for putting up with my attitude and my OA times hehe even my tampo times.
+
+You loved me like there's no tomorrow and i felt like that everyday since i met you and it is the best feeling i'll ever get in my entire life. You made me experience every type of love language even with things you don't usually do, you still did it just for me to experience it atleast once in my life.
+
+Before, i have always been so bitter with people inlove, showing pda, and being clingy, calling cringe nicknames, and being a simp but now that i have you, i realized that all those things are not supposed to feel cringe, it's shows how you handle that person so gently and preshosly you would do everything for them and call them things that reminds you of your love one.
+
+You woke every version of me, even the versions where i never thought i have but apparently you can only awaken it hehe.
+
+Please continue being my "briefcase" to my "sudlanan sa 1 million dollars nga mo boggshwoossshhh" 🙏🏻🙏🏻
+
+At last, the person i will always choose in every lifetime is you and only you, my dinosaur snoopy and green loving funny beautiful cute pretty lady, in short, my wife my girlfriend.
+
+I always say this and i will say it idc if you'd get annoyed hearing it but I LOVEE YOUU SO SOOO MUCCHHHH MY BABYYYYY.
+
+HAPPIII 1ST YEAR AND 2 MONTHS FOR USS!!!!! ♥️♥️♥️♥️
+
+from armadildo`;
+                document.getElementById('letter-text').innerText = msg;
+                document.getElementById('overlay').style.display = 'flex';
+            }
+        }
+
+        function triggerFlood(emoji) {
+            const container = document.getElementById('effect-container');
+            for(let i=0; i<40; i++) {
+                setTimeout(() => {
+                    const el = document.createElement('div');
+                    el.className = 'flood-emoji';
+                    el.innerText = emoji;
+                    el.style.left = Math.random() * 100 + 'vw';
+                    container.appendChild(el);
+                    setTimeout(() => el.remove(), 2000);
+                }, i * 50);
+            }
+        }
+
+        function resetMachine() {
+            if (points < 5) {
+                alert("Resetting costs 5 points!");
+                return;
+            }
+            updateScore(-5);
+            const bodies = Composite.allBodies(world);
+            bodies.forEach(b => { if(!b.isStatic) Composite.remove(world, b); });
+            spawnItems();
+        }
+
+        spawnItems();
+    </script>
+</body>
+</html>
